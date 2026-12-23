@@ -1,6 +1,7 @@
 const fileInput=document.querySelector('#fileInput'),photo=document.querySelector('#photo'),preview=document.querySelector('#preview'),statusText=document.querySelector('#status');
 const frameCanvas=document.querySelector('#frameCanvas'),frameDecor=document.querySelector('#frameDecor');
 const controls=['brightness','contrast','saturation','warmth'];let originalUrl=null,originalImage=null,currentFrame='none',sketchMode=false;
+const outputScale=document.querySelector('#outputScale'),outputQuality=document.querySelector('#outputQuality'),outputFormat=document.querySelector('#outputFormat'),outputDimensions=document.querySelector('#outputDimensions');
 const defaults={brightness:100,contrast:100,saturation:100,warmth:0};
 const frames={
   love:{bg:'#ffb0c6',border:'#ff4f88',inner:'#fff0f5',ornament:'#ff4f88',decor:['♥','♥','♥','♥']},
@@ -17,6 +18,17 @@ const frames={
 function values(){return Object.fromEntries(controls.map(k=>[k,+document.getElementById(k).value]));}
 function apply(){const v=values();controls.forEach(k=>document.getElementById(k+'Val').textContent=v[k]+(k==='warmth'?'':'%'));const warm=v.warmth;let sepia=Math.max(0,warm)/100, hue=warm<0?`hue-rotate(${Math.abs(warm)*.25}deg)`:'';photo.style.filter=`brightness(${v.brightness}%) contrast(${v.contrast}%) saturate(${v.saturation}%) sepia(${sepia}) ${hue}`;if(sketchMode&&originalImage?.complete)renderSketch(originalImage,1200);}
 function enable(on){['beforeBtn','resetBtn','downloadBtn'].forEach(id=>document.getElementById(id).disabled=!on);}
+function updateOutputOptions(){
+  const scale=+outputScale.value/100;
+  document.querySelector('#outputScaleVal').textContent=outputScale.value+'%';
+  document.querySelector('#outputQualityVal').textContent=outputQuality.value+'%';
+  outputQuality.disabled=outputFormat.value==='image/png';
+  if(!originalImage?.naturalWidth){outputDimensions.textContent='Output dimensions: upload a photo';return;}
+  const base=currentFrame==='none'?originalImage.naturalWidth:1200;
+  const width=Math.round(base*scale);
+  const height=Math.round((currentFrame==='none'?originalImage.naturalHeight:1200)*scale);
+  outputDimensions.textContent=`Output dimensions: ${width} × ${height}px`;
+}
 fileInput.addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type)){alert('Please choose a JPG, PNG or WebP image.');return;}if(originalUrl)URL.revokeObjectURL(originalUrl);originalUrl=URL.createObjectURL(f);originalImage=new Image();originalImage.onload=()=>{photo.onload=()=>{photo.onload=null;frameCanvas.hidden=false;document.querySelector('.empty').hidden=true;statusText.textContent=`${f.name} · ${Math.round(f.size/1024)} KB`;enable(true);reset();};photo.src=originalUrl;};originalImage.src=originalUrl;});
 function reset(){controls.forEach(k=>document.getElementById(k).value=defaults[k]);sketchMode=false;document.querySelectorAll('.preset').forEach(b=>b.classList.toggle('active',b.dataset.preset==='original'));setFrame('none');if(originalUrl)photo.src=originalUrl;apply();}
 controls.forEach(k=>document.getElementById(k).addEventListener('input',()=>{document.querySelectorAll('.preset').forEach(b=>b.classList.remove('active'));apply();}));
@@ -38,32 +50,51 @@ function setFrame(frame){
     const frameName=frame==='none'?'No frame':frame[0].toUpperCase()+frame.slice(1)+' frame';
     statusText.textContent=`${frameName} · ${originalImage.naturalWidth} × ${originalImage.naturalHeight}`;
   }
+  updateOutputOptions();
 }
 document.querySelectorAll('.frame-option').forEach(btn=>btn.addEventListener('click',()=>setFrame(btn.dataset.frame)));
+outputScale.addEventListener('input',updateOutputOptions);
+outputQuality.addEventListener('input',updateOutputOptions);
+outputFormat.addEventListener('change',updateOutputOptions);
 document.getElementById('resetBtn').addEventListener('click',reset);
 const before=document.getElementById('beforeBtn');before.addEventListener('pointerdown',()=>photo.style.filter='none');['pointerup','pointerleave','pointercancel'].forEach(ev=>before.addEventListener(ev,apply));
 function coverDraw(ctx,image,x,y,w,h){const scale=Math.max(w/image.naturalWidth,h/image.naturalHeight),sw=w/scale,sh=h/scale,sx=(image.naturalWidth-sw)/2,sy=(image.naturalHeight-sh)/2;ctx.drawImage(image,sx,sy,sw,sh,x,y,w,h);}
 function makeSketch(image,maxSize=1600){
   const scale=Math.min(1,maxSize/Math.max(image.naturalWidth,image.naturalHeight));
-  const canvas=document.createElement('canvas');
-  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
-  canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
-  const ctx=canvas.getContext('2d',{willReadFrequently:true});
-  ctx.drawImage(image,0,0,canvas.width,canvas.height);
-  const {data,width,height}=ctx.getImageData(0,0,canvas.width,canvas.height);
+  const width=Math.max(1,Math.round(image.naturalWidth*scale)),height=Math.max(1,Math.round(image.naturalHeight*scale));
+  const sourceCanvas=document.createElement('canvas');sourceCanvas.width=width;sourceCanvas.height=height;
+  const sourceCtx=sourceCanvas.getContext('2d',{willReadFrequently:true});
+  sourceCtx.filter='grayscale(1) contrast(1.08)';
+  sourceCtx.drawImage(image,0,0,width,height);
+  const {data}=sourceCtx.getImageData(0,0,width,height);
   const gray=new Uint8ClampedArray(width*height);
   for(let i=0,p=0;i<data.length;i+=4,p++)gray[p]=.299*data[i]+.587*data[i+1]+.114*data[i+2];
-  const sketch=ctx.createImageData(width,height);
-  for(let i=0;i<sketch.data.length;i+=4){sketch.data[i]=255;sketch.data[i+1]=255;sketch.data[i+2]=255;sketch.data[i+3]=255;}
-  for(let y=1;y<height-1;y++)for(let x=1;x<width-1;x++){
+  const invertedCanvas=document.createElement('canvas');invertedCanvas.width=width;invertedCanvas.height=height;
+  const invertedCtx=invertedCanvas.getContext('2d');
+  const inverted=invertedCtx.createImageData(width,height);
+  for(let p=0,i=0;p<gray.length;p++,i+=4){const value=255-gray[p];inverted.data[i]=value;inverted.data[i+1]=value;inverted.data[i+2]=value;inverted.data[i+3]=255;}
+  invertedCtx.putImageData(inverted,0,0);
+  const blurCanvas=document.createElement('canvas');blurCanvas.width=width;blurCanvas.height=height;
+  const blurCtx=blurCanvas.getContext('2d',{willReadFrequently:true});
+  blurCtx.filter=`blur(${Math.max(1,Math.round(Math.max(width,height)*.006))}px)`;
+  blurCtx.drawImage(invertedCanvas,0,0);
+  const blurred=blurCtx.getImageData(0,0,width,height).data;
+  const resultCanvas=document.createElement('canvas');resultCanvas.width=width;resultCanvas.height=height;
+  const resultCtx=resultCanvas.getContext('2d');
+  const sketch=resultCtx.createImageData(width,height);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
     const p=y*width+x;
-    const gx=-gray[p-width-1]+gray[p-width+1]-2*gray[p-1]+2*gray[p+1]-gray[p+width-1]+gray[p+width+1];
-    const gy=-gray[p-width-1]-2*gray[p-width]-gray[p-width+1]+gray[p+width-1]+2*gray[p+width]+gray[p+width+1];
-    const shade=255-Math.min(255,Math.hypot(gx,gy)*1.5);
-    const i=p*4;sketch.data[i]=shade;sketch.data[i+1]=shade;sketch.data[i+2]=shade;sketch.data[i+3]=255;
+    let shade=gray[p]*255/Math.max(1,255-blurred[p*4]);
+    if(x>0&&x<width-1&&y>0&&y<height-1){
+      const gx=-gray[p-width-1]+gray[p-width+1]-2*gray[p-1]+2*gray[p+1]-gray[p+width-1]+gray[p+width+1];
+      const gy=-gray[p-width-1]-2*gray[p-width]-gray[p-width+1]+gray[p+width-1]+2*gray[p+width]+gray[p+width+1];
+      shade=Math.min(shade,255-Math.min(145,Math.hypot(gx,gy)*.32));
+    }
+    shade=255-Math.pow((255-Math.min(255,shade))/255,.82)*255;
+    const i=p*4;sketch.data[i]=Math.min(255,shade+4);sketch.data[i+1]=Math.min(255,shade+2);sketch.data[i+2]=Math.max(0,shade-5);sketch.data[i+3]=255;
   }
-  ctx.putImageData(sketch,0,0);
-  return canvas;
+  resultCtx.putImageData(sketch,0,0);
+  return resultCanvas;
 }
 function renderSketch(image,maxSize){photo.src=makeSketch(image,maxSize).toDataURL('image/png');}
 function drawFrame(ctx,design){
@@ -76,16 +107,22 @@ function drawFrame(ctx,design){
 }
 document.getElementById('downloadBtn').addEventListener('click',()=>{
   if(!originalImage?.naturalWidth)return;
-  const design=frames[currentFrame],canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  const design=frames[currentFrame],canvas=document.createElement('canvas'),ctx=canvas.getContext('2d'),scale=+outputScale.value/100;
+  const baseSize=design?1200:originalImage.naturalWidth;
+  canvas.width=Math.max(1,Math.round(baseSize*scale));
+  canvas.height=Math.max(1,Math.round((design?1200:originalImage.naturalHeight)*scale));
   const v=values(),filter=`brightness(${v.brightness}%) contrast(${v.contrast}%) saturate(${v.saturation}%) sepia(${Math.max(0,v.warmth)/100}) ${v.warmth<0?`hue-rotate(${Math.abs(v.warmth)*.25}deg)`:''}`;
+  if(outputFormat.value!=='image/png'){ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);}
   if(!design){
-    if(sketchMode){const sketch=makeSketch(originalImage,2400);canvas.width=sketch.width;canvas.height=sketch.height;ctx.filter=filter;ctx.drawImage(sketch,0,0);}
-    else{canvas.width=originalImage.naturalWidth;canvas.height=originalImage.naturalHeight;ctx.filter=filter;ctx.drawImage(originalImage,0,0);}
+    ctx.filter=filter;
+    if(sketchMode){const sketch=makeSketch(originalImage,Math.max(canvas.width,canvas.height));ctx.drawImage(sketch,0,0,canvas.width,canvas.height);}
+    else ctx.drawImage(originalImage,0,0,canvas.width,canvas.height);
   }else{
-    canvas.width=1200;canvas.height=1200;drawFrame(ctx,design);ctx.save();ctx.beginPath();ctx.rect(82,82,1036,1036);ctx.clip();ctx.filter=filter;
+    ctx.scale(scale,scale);drawFrame(ctx,design);ctx.save();ctx.beginPath();ctx.rect(82,82,1036,1036);ctx.clip();ctx.filter=filter;
     if(sketchMode){const sketch=makeSketch(originalImage,1200);coverDraw(ctx,sketch,82,82,1036,1036);}
     else coverDraw(ctx,originalImage,82,82,1036,1036);
     ctx.restore();
   }
-  canvas.toBlob(blob=>{if(!blob){alert('Could not export this image. Please try again.');return;}const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=`propic-studio-${currentFrame==='none'?'photo':currentFrame+'-frame'}${sketchMode?'-sketch':''}.png`;a.click();URL.revokeObjectURL(url);},'image/png');
+  const format=outputFormat.value,quality=+outputQuality.value/100;
+  canvas.toBlob(blob=>{if(!blob){alert('Could not export this image. Please try again.');return;}const extensions={'image/jpeg':'jpg','image/webp':'webp','image/png':'png'},extension=extensions[blob.type]||'png';const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=`propic-studio-${currentFrame==='none'?'photo':currentFrame+'-frame'}${sketchMode?'-sketch':''}.${extension}`;a.click();URL.revokeObjectURL(url);},format,quality);
 });

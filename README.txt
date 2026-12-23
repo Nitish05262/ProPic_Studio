@@ -3,7 +3,7 @@ PROPIC STUDIO — SOURCE PROJECT
 WHAT'S INCLUDED
 - index.html: app structure
 - style.css: responsive blue/purple design
-- script.js: image upload, identity-safe browser filters, presets, sketch effect, 10 mood-based photo frames, before/after compare, reset and PNG download
+- script.js: image upload, identity-safe browser filters, presets, sketch effect, 10 mood-based photo frames, image resizing/compression, before/after compare, reset and JPG/WebP/PNG export
 
 RUN LOCALLY
 1. Extract this ZIP.
