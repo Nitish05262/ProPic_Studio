@@ -19,6 +19,17 @@ const frames={
 function values(){return Object.fromEntries(controls.map(k=>[k,+document.getElementById(k).value]));}
 function apply(){const v=values();controls.forEach(k=>document.getElementById(k+'Val').textContent=v[k]+(k==='warmth'?'':'%'));const warm=v.warmth;let sepia=Math.max(0,warm)/100, hue=warm<0?`hue-rotate(${Math.abs(warm)*.25}deg)`:'';photo.style.filter=`brightness(${v.brightness}%) contrast(${v.contrast}%) saturate(${v.saturation}%) sepia(${sepia}) ${hue}`;if(sketchMode&&originalImage?.complete)renderSketch(originalImage,1200,sketchStyle);}
 function enable(on){['beforeBtn','resetBtn','downloadBtn'].forEach(id=>document.getElementById(id).disabled=!on);}
+function fitFrameCanvas(){
+  if(currentFrame==='none'||!originalImage?.naturalWidth){frameCanvas.style.removeProperty('width');frameCanvas.style.removeProperty('height');return;}
+  const style=getComputedStyle(frameCanvas);
+  const extraWidth=parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+parseFloat(style.borderLeftWidth)+parseFloat(style.borderRightWidth);
+  const extraHeight=parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)+parseFloat(style.borderTopWidth)+parseFloat(style.borderBottomWidth);
+  const maxWidth=Math.min(420,preview.clientWidth*.78),maxHeight=Math.min(390,preview.clientHeight*.88);
+  const innerWidth=Math.min(maxWidth-extraWidth,(maxHeight-extraHeight)*originalImage.naturalWidth/originalImage.naturalHeight);
+  const innerHeight=innerWidth*originalImage.naturalHeight/originalImage.naturalWidth;
+  frameCanvas.style.width=`${innerWidth+extraWidth}px`;
+  frameCanvas.style.height=`${innerHeight+extraHeight}px`;
+}
 function updateOutputOptions(){
   const scale=+outputScale.value/100;
   document.querySelector('#outputScaleVal').textContent=outputScale.value+'%';
@@ -47,6 +58,7 @@ function setFrame(frame){
     frameCanvas.style.setProperty('--frame-ornament',design.ornament);
     design.decor.forEach(text=>{const ornament=document.createElement('span');ornament.textContent=text;frameDecor.append(ornament);});
   }
+  fitFrameCanvas();
   document.querySelectorAll('.frame-option').forEach(b=>b.classList.toggle('active',b.dataset.frame===frame));
   if(originalImage?.naturalWidth){
     const frameName=frame==='none'?'No frame':frame[0].toUpperCase()+frame.slice(1)+' frame';
@@ -55,12 +67,13 @@ function setFrame(frame){
   updateOutputOptions();
 }
 document.querySelectorAll('.frame-option').forEach(btn=>btn.addEventListener('click',()=>setFrame(btn.dataset.frame)));
+window.addEventListener('resize',fitFrameCanvas);
 outputScale.addEventListener('input',updateOutputOptions);
 outputQuality.addEventListener('input',updateOutputOptions);
 outputFormat.addEventListener('change',updateOutputOptions);
 document.getElementById('resetBtn').addEventListener('click',reset);
 const before=document.getElementById('beforeBtn');before.addEventListener('pointerdown',()=>photo.style.filter='none');['pointerup','pointerleave','pointercancel'].forEach(ev=>before.addEventListener(ev,apply));
-function coverDraw(ctx,image,x,y,w,h){const scale=Math.max(w/image.naturalWidth,h/image.naturalHeight),sw=w/scale,sh=h/scale,sx=(image.naturalWidth-sw)/2,sy=(image.naturalHeight-sh)/2;ctx.drawImage(image,sx,sy,sw,sh,x,y,w,h);}
+function containDraw(ctx,image,x,y,w,h){const scale=Math.min(w/image.naturalWidth,h/image.naturalHeight),drawWidth=image.naturalWidth*scale,drawHeight=image.naturalHeight*scale;ctx.drawImage(image,x+(w-drawWidth)/2,y+(h-drawHeight)/2,drawWidth,drawHeight);}
 function makeSketch(image,maxSize=1600,style='pencil'){
   const scale=Math.min(1,maxSize/Math.max(image.naturalWidth,image.naturalHeight));
   const width=Math.max(1,Math.round(image.naturalWidth*scale)),height=Math.max(1,Math.round(image.naturalHeight*scale));
@@ -128,8 +141,8 @@ document.getElementById('downloadBtn').addEventListener('click',()=>{
     else ctx.drawImage(originalImage,0,0,canvas.width,canvas.height);
   }else{
     ctx.scale(scale,scale);drawFrame(ctx,design);ctx.save();ctx.beginPath();ctx.rect(82,82,1036,1036);ctx.clip();ctx.filter=filter;
-    if(sketchMode){const sketch=makeSketch(originalImage,1200,sketchStyle);coverDraw(ctx,sketch,82,82,1036,1036);}
-    else coverDraw(ctx,originalImage,82,82,1036,1036);
+    if(sketchMode){const sketch=makeSketch(originalImage,1200,sketchStyle);containDraw(ctx,sketch,82,82,1036,1036);}
+    else containDraw(ctx,originalImage,82,82,1036,1036);
     ctx.restore();
   }
   const format=outputFormat.value,quality=+outputQuality.value/100;
